@@ -108,10 +108,24 @@ def init_db():
                 created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
             );
 
+            -- ── Doctor Feedback ──────────────────────────────────────────────
+            CREATE TABLE IF NOT EXISTS doctor_feedback (
+                id                  TEXT PRIMARY KEY,
+                prediction_id       TEXT NOT NULL,
+                doctor_id           TEXT REFERENCES users(id) ON DELETE SET NULL,
+                doctor_name         TEXT,
+                agreement           TEXT NOT NULL,
+                actual_diagnosis    TEXT NOT NULL,
+                severity_assessment TEXT,
+                notes               TEXT,
+                created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            );
+
             -- ── Indexes ──────────────────────────────────────────────────────
             CREATE INDEX IF NOT EXISTS idx_sessions_token    ON sessions(token_hash);
             CREATE INDEX IF NOT EXISTS idx_sessions_user     ON sessions(user_id);
             CREATE INDEX IF NOT EXISTS idx_predictions_user  ON predictions(user_id);
+            CREATE INDEX IF NOT EXISTS idx_feedback_pred     ON doctor_feedback(prediction_id);
             CREATE INDEX IF NOT EXISTS idx_audit_user        ON audit_logs(user_id);
             CREATE INDEX IF NOT EXISTS idx_audit_action      ON audit_logs(action);
             CREATE INDEX IF NOT EXISTS idx_audit_created     ON audit_logs(created_at);
@@ -161,6 +175,14 @@ def update_last_login(user_id: str):
     with get_db() as conn:
         conn.execute(
             "UPDATE users SET last_login = ? WHERE id = ?", (now, user_id)
+        )
+
+
+def update_user_password(user_id: str, hashed_password: str):
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE users SET hashed_password = ? WHERE id = ?",
+            (hashed_password, user_id),
         )
 
 
@@ -336,6 +358,46 @@ def get_audit_stats() -> Dict[str, Any]:
         "by_action": [dict(r) for r in by_act],
         "by_status": [dict(r) for r in by_stat],
     }
+
+
+# ─── Doctor Feedback CRUD ─────────────────────────────────────────────────────
+def save_doctor_feedback(
+    prediction_id: str,
+    agreement: str,
+    actual_diagnosis: str,
+    doctor_id: str = None,
+    doctor_name: str = None,
+    severity_assessment: str = None,
+    notes: str = None,
+) -> Dict[str, Any]:
+    feedback_id = str(uuid.uuid4())
+    with get_db() as conn:
+        conn.execute(
+            """INSERT INTO doctor_feedback
+               (id, prediction_id, doctor_id, doctor_name, agreement, actual_diagnosis,
+                severity_assessment, notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (feedback_id, prediction_id, doctor_id, doctor_name, agreement,
+             actual_diagnosis, severity_assessment, notes),
+        )
+    return get_doctor_feedback_by_id(feedback_id)
+
+
+def get_doctor_feedback_by_id(feedback_id: str) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM doctor_feedback WHERE id = ?", (feedback_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_doctor_feedback_for_prediction(prediction_id: str) -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM doctor_feedback WHERE prediction_id = ? ORDER BY created_at DESC",
+            (prediction_id,)
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 # ─── Auto-init on import ──────────────────────────────────────────────────────

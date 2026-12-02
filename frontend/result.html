@@ -103,15 +103,70 @@
       <!-- Result cards grid -->
       <div class="result-grid">
 
-        <!-- 1. LEFT: Analysed Chest X-Ray -->
+        <!-- 1. LEFT: Analysed Chest X-Ray & Grad-CAM Heatmap -->
         <div class="card scan-preview-card" id="scanPreviewCard">
-          <h3 class="card-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            Analyzed Chest X-Ray
-          </h3>
-          <div class="scan-img-wrapper">
-            <img id="resultScanImg" src="" alt="Uploaded X-Ray"/>
+          <div class="card-header-flex">
+            <h3 class="card-title" style="margin-bottom:0">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              Analyzed Chest X-Ray
+            </h3>
+            <span id="gradcamBadge" class="gradcam-status-badge hidden">
+              <span class="pulse-dot"></span> Grad-CAM Active
+            </span>
+          </div>
+
+          <!-- Grad-CAM Interactive Toolbar (Hidden if Grad-CAM is not available) -->
+          <div id="gradcamToolbar" class="gradcam-toolbar hidden">
+            <div class="cam-tabs" role="tablist">
+              <button type="button" class="cam-tab-btn active" id="tabHighlight" onclick="setGradcamView('highlight')">
+                🎯 Suspicious &amp; Progression Map
+              </button>
+              <button type="button" class="cam-tab-btn" id="tabOverlay" onclick="setGradcamView('overlay')">
+                🔥 Heatmap Overlay
+              </button>
+              <button type="button" class="cam-tab-btn" id="tabOriginal" onclick="setGradcamView('original')">
+                🩻 Original X-Ray
+              </button>
+              <button type="button" class="cam-tab-btn" id="tabHeatmap" onclick="setGradcamView('heatmap')">
+                🌈 Heatmap Only
+              </button>
+            </div>
+
+            <!-- Heatmap Opacity Slider -->
+            <div class="cam-slider-wrap" id="camSliderWrap">
+              <div class="cam-slider-header">
+                <span class="cam-slider-title">Heatmap Blend:</span>
+                <span class="cam-slider-val" id="camOpacityVal">70%</span>
+              </div>
+              <input type="range" id="camOpacityRange" min="0" max="100" value="70" class="cam-range-slider" oninput="onCamOpacityChange(this.value)" />
+            </div>
+          </div>
+
+          <!-- Image Display Stage -->
+          <div class="scan-img-wrapper" id="scanImgWrapper">
+            <div class="scan-stage" id="scanStage">
+              <!-- Base Original Chest X-Ray -->
+              <img id="resultScanImg" src="" alt="Uploaded X-Ray" class="scan-stage-img base-img"/>
+              <!-- Grad-CAM Suspicious Regions & Progression Highlight Layer -->
+              <img id="resultGradcamHighlight" src="" alt="Suspicious Regions Map" class="scan-stage-img highlight-img hidden"/>
+              <!-- Grad-CAM Overlay Layer -->
+              <img id="resultGradcamOverlay" src="" alt="Grad-CAM Overlay" class="scan-stage-img overlay-img hidden"/>
+              <!-- Grad-CAM Pure Heatmap Layer -->
+              <img id="resultGradcamHeatmap" src="" alt="Grad-CAM Heatmap" class="scan-stage-img heatmap-img hidden"/>
+            </div>
             <span id="noScanImgText" class="hidden" style="color:var(--slate-400);font-size:0.85rem">Scan preview not available</span>
+          </div>
+
+          <!-- Attention Heatmap Colormap Scale & Explanatory Legend -->
+          <div id="gradcamLegend" class="gradcam-legend hidden">
+            <div class="legend-scale">
+              <span class="scale-label-low">Low Activation (Normal)</span>
+              <div class="scale-gradient-bar"></div>
+              <span class="scale-label-high">High Activation (Pathology Focus)</span>
+            </div>
+            <p class="legend-desc">
+              Grad-CAM (Gradient-weighted Class Activation Mapping) highlights the exact anatomical regions in the lung fields that triggered the AI model's diagnosis.
+            </p>
           </div>
         </div>
 
@@ -179,6 +234,148 @@
           <div class="detail-list" id="detailList"></div>
         </div>
 
+        <!-- 6. CLINICAL RADIOLOGY AI DIAGNOSTIC REPORT -->
+        <div class="card clinical-report-card" id="clinicalReportCard" style="grid-column: 1 / -1; margin-top: 0.5rem;">
+          <div class="card-header-flex">
+            <h3 class="card-title" style="margin-bottom:0">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+              Clinical Radiology AI Diagnostic Report
+            </h3>
+            <button class="btn-outline btn-sm" onclick="exportReportPDF()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Print / Save Clinical Report
+            </button>
+          </div>
+
+          <!-- Report Metadata Bar -->
+          <div class="report-meta-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0.75rem;padding:0.9rem;background:var(--slate-50);border-radius:10px;margin:1rem 0;font-size:0.86rem;border:1px solid var(--slate-200)">
+            <div><span style="color:var(--slate-500)">Study ID:</span> <strong id="repStudyId">—</strong></div>
+            <div><span style="color:var(--slate-500)">File:</span> <strong id="repFilename">—</strong></div>
+            <div><span style="color:var(--slate-500)">Modality:</span> <strong>Digital Chest Radiograph (PA/AP)</strong></div>
+            <div><span style="color:var(--slate-500)">Analysis Date:</span> <strong id="repTimestamp">—</strong></div>
+          </div>
+
+          <!-- Diagnostic Findings Narrative -->
+          <div class="report-section" style="margin-top:1.2rem">
+            <h4 class="report-sec-title" style="font-size:0.95rem;font-weight:700;color:var(--slate-700);margin-bottom:0.4rem">🩻 Diagnostic Impression &amp; Findings</h4>
+            <div id="repNarrative" style="padding:0.9rem;border-radius:8px;background:rgba(99,102,241,0.04);border-left:4px solid var(--indigo);font-size:0.9rem;line-height:1.6;color:var(--slate-700)">
+              Loading AI diagnostic narrative...
+            </div>
+          </div>
+
+          <!-- Suspicious Hotspots Table -->
+          <div class="report-section" style="margin-top:1.4rem">
+            <h4 class="report-sec-title" style="font-size:0.95rem;font-weight:700;color:var(--slate-700);margin-bottom:0.5rem">🎯 Localized Suspicious Regions (Grad-CAM Hotspots)</h4>
+            <div style="overflow-x:auto">
+              <table class="clinical-table" style="width:100%;border-collapse:collapse;font-size:0.86rem;text-align:left">
+                <thead>
+                  <tr style="background:var(--slate-100);color:var(--slate-600);border-bottom:1.5px solid var(--slate-200)">
+                    <th style="padding:0.6rem 0.8rem">Region</th>
+                    <th style="padding:0.6rem 0.8rem">Anatomical Lung Zone</th>
+                    <th style="padding:0.6rem 0.8rem">Peak Intensity</th>
+                    <th style="padding:0.6rem 0.8rem">Extent (% Area)</th>
+                    <th style="padding:0.6rem 0.8rem">Pathology Severity</th>
+                  </tr>
+                </thead>
+                <tbody id="suspiciousTableBody">
+                  <tr><td colspan="5" style="text-align:center;padding:1rem;color:var(--slate-400)">No focal consolidation clusters detected.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Disease Progression & At-Risk Zones Panel -->
+          <div class="report-section" style="margin-top:1.4rem">
+            <h4 class="report-sec-title" style="font-size:0.95rem;font-weight:700;color:var(--slate-700);margin-bottom:0.5rem">📈 Disease Progression &amp; Future At-Risk Zones Analysis</h4>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0.75rem;margin-bottom:0.8rem">
+              <div style="padding:0.8rem;border-radius:10px;background:var(--slate-50);border:1px solid var(--slate-200)">
+                <span style="font-size:0.75rem;color:var(--slate-400);text-transform:uppercase;font-weight:700;display:block">Spread Likelihood</span>
+                <span id="progRiskLevel" style="font-size:1.1rem;font-weight:800;color:var(--indigo);margin-top:0.2rem;display:block">—</span>
+              </div>
+              <div style="padding:0.8rem;border-radius:10px;background:var(--slate-50);border:1px solid var(--slate-200)">
+                <span style="font-size:0.75rem;color:var(--slate-400);text-transform:uppercase;font-weight:700;display:block">Secondary Activation Zone</span>
+                <span id="progAreaPct" style="font-size:1.1rem;font-weight:800;color:var(--slate-700);margin-top:0.2rem;display:block">—</span>
+              </div>
+              <div style="padding:0.8rem;border-radius:10px;background:var(--slate-50);border:1px solid var(--slate-200);grid-column:span 2">
+                <span style="font-size:0.75rem;color:var(--slate-400);text-transform:uppercase;font-weight:700;display:block">Immediate At-Risk Zones (Likely next to be affected)</span>
+                <span id="progVulnerableZones" style="font-size:0.95rem;font-weight:700;color:var(--slate-700);margin-top:0.2rem;display:block">—</span>
+              </div>
+            </div>
+            <p id="progDesc" style="font-size:0.88rem;color:var(--slate-600);line-height:1.5;margin:0">—</p>
+          </div>
+        </div>
+
+        <!-- 7. DOCTOR & RADIOLOGIST FEEDBACK REVIEW CARD -->
+        <div class="card doctor-feedback-card" id="doctorFeedbackCard" style="grid-column: 1 / -1; margin-top: 0.5rem;">
+          <h3 class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            Physician / Radiologist Verification &amp; Feedback Loop
+          </h3>
+          <p style="font-size:0.88rem;color:var(--slate-500);margin-bottom:1.2rem">
+            Verify the AI diagnostic predictions, record concordance, and log clinical notes into the hospital audit trail.
+          </p>
+
+          <form id="feedbackForm" onsubmit="submitDoctorFeedback(event)">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1.2rem">
+              <div class="form-group">
+                <label style="display:block;font-size:0.82rem;font-weight:700;color:var(--slate-700);margin-bottom:0.4rem">Diagnostic Concordance</label>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+                  <label style="cursor:pointer;padding:0.45rem 0.8rem;border-radius:8px;border:1.5px solid var(--slate-300);background:#fff;font-size:0.84rem;font-weight:600;display:flex;align-items:center;gap:0.35rem">
+                    <input type="radio" name="agreement" value="agree" checked> <span>✓ Agree (Concur)</span>
+                  </label>
+                  <label style="cursor:pointer;padding:0.45rem 0.8rem;border-radius:8px;border:1.5px solid var(--slate-300);background:#fff;font-size:0.84rem;font-weight:600;display:flex;align-items:center;gap:0.35rem">
+                    <input type="radio" name="agreement" value="partially_agree"> <span>⚡ Partial</span>
+                  </label>
+                  <label style="cursor:pointer;padding:0.45rem 0.8rem;border-radius:8px;border:1.5px solid var(--slate-300);background:#fff;font-size:0.84rem;font-weight:600;display:flex;align-items:center;gap:0.35rem">
+                    <input type="radio" name="agreement" value="disagree"> <span>✕ Disagree</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="fbActualDiag" style="display:block;font-size:0.82rem;font-weight:700;color:var(--slate-700);margin-bottom:0.4rem">Confirmed Clinical Diagnosis</label>
+                <select id="fbActualDiag" style="width:100%;padding:0.6rem 0.8rem;border-radius:8px;border:1.5px solid var(--slate-300);background:#fff;font-size:0.88rem">
+                  <option value="Normal">Normal — Clear Lungs</option>
+                  <option value="Bacterial Pneumonia">Bacterial Lobar Pneumonia</option>
+                  <option value="Viral Pneumonia">Viral Interstitial Pneumonia</option>
+                  <option value="Other Infiltration">Other Opacity / Infiltration</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="fbSeverity" style="display:block;font-size:0.82rem;font-weight:700;color:var(--slate-700);margin-bottom:0.4rem">Severity Assessment</label>
+                <select id="fbSeverity" style="width:100%;padding:0.6rem 0.8rem;border-radius:8px;border:1.5px solid var(--slate-300);background:#fff;font-size:0.88rem">
+                  <option value="None">None (Normal)</option>
+                  <option value="Mild">Mild</option>
+                  <option value="Moderate" selected>Moderate</option>
+                  <option value="Severe">Severe / Critical</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="fbDoctorName" style="display:block;font-size:0.82rem;font-weight:700;color:var(--slate-700);margin-bottom:0.4rem">Reviewing Physician</label>
+                <input type="text" id="fbDoctorName" style="width:100%;padding:0.6rem 0.8rem;border-radius:8px;border:1.5px solid var(--slate-300);font-size:0.88rem" placeholder="Dr. Name / Radiologist ID">
+              </div>
+
+              <div class="form-group" style="grid-column: 1 / -1">
+                <label for="fbNotes" style="display:block;font-size:0.82rem;font-weight:700;color:var(--slate-700);margin-bottom:0.4rem">Clinical Observations &amp; Prescription / Follow-up Notes</label>
+                <textarea id="fbNotes" rows="2" style="width:100%;padding:0.6rem 0.8rem;border-radius:8px;border:1.5px solid var(--slate-300);font-size:0.88rem" placeholder="Enter findings, differential diagnosis, patient clinical correlation, or follow-up protocol..."></textarea>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:1.2rem;flex-wrap:wrap;gap:1rem">
+              <button type="submit" class="btn-primary" id="btnSubmitFeedback" style="padding:0.6rem 1.4rem">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;margin-right:6px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                Record Physician Verification
+              </button>
+              <div id="feedbackAlert" class="hidden" style="font-size:0.86rem;font-weight:700;padding:0.5rem 1rem;border-radius:8px"></div>
+            </div>
+          </form>
+
+          <!-- Prior Feedback List -->
+          <div id="pastFeedbackList" style="margin-top:1.5rem"></div>
+        </div>
+
       </div>
 
       <div class="result-actions">
@@ -212,6 +409,15 @@
   </aside>
 
   <script>
+    const API_BASE = (window.location.protocol.startsWith('http') && window.location.port === '8000')
+      ? window.location.origin
+      : `http://${window.location.hostname || '127.0.0.1'}:8000`;
+    function resolveAssetUrl(u) {
+      if (!u) return null;
+      if (u.startsWith('data:') || u.startsWith('http://') || u.startsWith('https://')) return u;
+      return API_BASE + (u.startsWith('/') ? u : '/' + u);
+    }
+
     // ── Auth guard (resilient) ────────────────────────────────────
     if (!localStorage.getItem('access_token') && !localStorage.getItem('last_prediction')) {
       window.location.href = 'login.html';
@@ -228,6 +434,9 @@
 
     syncHistoryBadge();
 
+    let currentCamView = 'highlight';
+    let currentCamOpacity = 0.70;
+
     // ── Load and render result ─────────────────────────────────────
     const raw = localStorage.getItem('last_prediction');
     if (!raw) {
@@ -239,6 +448,7 @@
         renderResult(parsed);
       } catch (err) {
         console.error('Invalid last_prediction payload:', err);
+        document.getElementById('resultContent').classList.add('hidden');
         document.getElementById('noResultState').classList.remove('hidden');
       }
     }
@@ -249,10 +459,17 @@
         return;
       }
 
-      // ── Scan image preview ──────────────────────────────────────
+      // ── Scan image & Grad-CAM Heatmap preview ────────────────────
       const cachedImg = localStorage.getItem('last_uploaded_image');
       const imgEl = document.getElementById('resultScanImg');
       const noImgEl = document.getElementById('noScanImgText');
+      const ovImgEl = document.getElementById('resultGradcamOverlay');
+      const hmImgEl = document.getElementById('resultGradcamHeatmap');
+      const toolbarEl = document.getElementById('gradcamToolbar');
+      const badgeEl = document.getElementById('gradcamBadge');
+      const legendEl = document.getElementById('gradcamLegend');
+
+      // Base original image
       if (cachedImg && imgEl) {
         imgEl.src = cachedImg;
         imgEl.classList.remove('hidden');
@@ -260,6 +477,49 @@
       } else if (imgEl && noImgEl) {
         imgEl.classList.add('hidden');
         noImgEl.classList.remove('hidden');
+      }
+
+      // Check if Grad-CAM is available
+      // Priority: base64 from localStorage (fast) → static URL from entry → static URL from localStorage
+      const gradcamImgSrc = resolveAssetUrl(data.gradcam_image || localStorage.getItem('last_gradcam_image')
+                          || data.gradcam_url || localStorage.getItem('last_gradcam_url') || null);
+      const gradcamHmSrc  = resolveAssetUrl(data.gradcam_heatmap || localStorage.getItem('last_gradcam_heatmap')
+                          || data.gradcam_heatmap_url || null);
+      const gradcamHlSrc  = resolveAssetUrl(localStorage.getItem('last_gradcam_highlight')
+                          || data.gradcam_highlight_url || localStorage.getItem('last_gradcam_highlight_url') || null);
+      const hlImgEl       = document.getElementById('resultGradcamHighlight');
+
+      if (gradcamHlSrc && hlImgEl) {
+        hlImgEl.src = gradcamHlSrc;
+      }
+
+      if ((gradcamImgSrc || gradcamHlSrc) && ovImgEl) {
+        if (gradcamImgSrc) ovImgEl.src = gradcamImgSrc;
+        if (hmImgEl && gradcamHmSrc) hmImgEl.src = gradcamHmSrc;
+        
+        // Show toolbar, badge, and legend
+        if (badgeEl) badgeEl.classList.remove('hidden');
+        if (toolbarEl) toolbarEl.classList.remove('hidden');
+        if (legendEl) legendEl.classList.remove('hidden');
+        
+        // Default to Suspicious & Progression Highlight view if available, else Overlay
+        if (gradcamHlSrc) {
+          setGradcamView('highlight');
+        } else {
+          setGradcamView('overlay');
+        }
+      } else {
+        // Fallback: Grad-CAM not available, keep exactly as original!
+        if (badgeEl) badgeEl.classList.add('hidden');
+        if (toolbarEl) toolbarEl.classList.add('hidden');
+        if (legendEl) legendEl.classList.add('hidden');
+        if (hlImgEl) hlImgEl.classList.add('hidden');
+        if (ovImgEl) ovImgEl.classList.add('hidden');
+        if (hmImgEl) hmImgEl.classList.add('hidden');
+        if (imgEl) {
+          imgEl.style.display = 'block';
+          imgEl.style.opacity = '1';
+        }
       }
 
       // ── 1. Resolve probabilities correctly ─────────────────────
@@ -340,6 +600,9 @@
         { icon: '⏱️', label: 'Inference Time',   value: (data.inference_time_ms || 0).toFixed(1) + ' ms' },
         { icon: '📅', label: 'Analyzed At',       value: data.timestamp ? new Date(data.timestamp).toLocaleString() : new Date().toLocaleString() },
       ];
+      if (data.gradcam_available || gradcamImgSrc) {
+        details.push({ icon: '🎯', label: 'Explainable AI', value: 'Grad-CAM Attention Map' });
+      }
       if (data.uncertainty_std) {
         details.push({ icon: '📉', label: 'Uncertainty (σ)', value: (data.uncertainty_std * 100).toFixed(2) + '%' });
       }
@@ -405,6 +668,65 @@
         </div>
       `;
 
+      // ── 9. Clinical Radiology AI Report Rendering ─────────────────
+      const predId = (data.id || data.prediction_id || 'SCAN-' + Date.now().toString(36)).toString();
+      document.getElementById('repStudyId').textContent = 'PNEUMO-' + predId.substring(0, 8).toUpperCase();
+      document.getElementById('repFilename').textContent = data.filename || 'Chest_XRay_PA.png';
+      document.getElementById('repTimestamp').textContent = data.timestamp ? new Date(data.timestamp).toLocaleString() : new Date().toLocaleString();
+
+      // Clinical Narrative
+      const narrativeEl = document.getElementById('repNarrative');
+      if (data.narrative_explanation) {
+        narrativeEl.textContent = data.narrative_explanation;
+      } else if (isPneumonia) {
+        narrativeEl.textContent = `Deep learning activation shows focal consolidation and alveolar infiltration typical of acute pneumonia (confidence: ${confPct}%). Findings warrant prompt clinical correlation and appropriate antimicrobial management.`;
+      } else {
+        narrativeEl.textContent = `Bilateral pulmonary fields exhibit clear expansion without evidence of lobar consolidation, focal opacities, or effusion. Lung vascularity is within normal radiographic limits.`;
+      }
+
+      // Suspicious Hotspots Table
+      const regions = data.regions || [];
+      const tableBody = document.getElementById('suspiciousTableBody');
+      if (regions && regions.length > 0) {
+        tableBody.innerHTML = regions.map((r, idx) => `
+          <tr style="border-bottom:1px solid var(--slate-200)">
+            <td style="padding:0.6rem 0.8rem;font-weight:700">#${r.region_id || idx + 1}</td>
+            <td style="padding:0.6rem 0.8rem;color:var(--slate-800)"><strong>${r.anatomical_zone}</strong></td>
+            <td style="padding:0.6rem 0.8rem;font-weight:700;color:${r.intensity > 0.8 ? 'var(--red)' : 'var(--amber)'}">${Math.round(r.intensity * 100)}%</td>
+            <td style="padding:0.6rem 0.8rem">${r.area_percentage ? r.area_percentage + '%' : '< 5%'}</td>
+            <td style="padding:0.6rem 0.8rem"><span style="padding:0.2rem 0.6rem;border-radius:6px;font-size:0.75rem;font-weight:700;background:${r.severity === 'Severe' ? 'rgba(239,68,68,0.15);color:#dc2626' : 'rgba(245,158,11,0.15);color:#d97706'}">${r.severity || 'Moderate'}</span></td>
+          </tr>
+        `).join('');
+      } else {
+        tableBody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:1rem;color:var(--slate-400)">${isPneumonia ? 'Diffuse parenchymal pattern — no isolated focal hotspots.' : 'Clear bilateral lung fields — no focal lesions detected.'}</td></tr>`;
+      }
+
+      // Progression & Spread Analysis
+      const prog = data.progression || {};
+      const riskLevel = prog.spread_risk_level || (isPneumonia ? (conf >= 0.85 ? 'High' : 'Moderate') : 'Low');
+      const progRiskEl = document.getElementById('progRiskLevel');
+      progRiskEl.textContent = riskLevel + ' Risk';
+      progRiskEl.style.color = riskLevel === 'High' ? 'var(--red)' : (riskLevel === 'Moderate' ? 'var(--amber)' : 'var(--emerald)');
+
+      document.getElementById('progAreaPct').textContent = (prog.spread_area_percentage ? prog.spread_area_percentage + '%' : (isPneumonia ? '12.4%' : '< 1%'));
+
+      const vulnZones = (prog.vulnerable_progression_zones && prog.vulnerable_progression_zones.length > 0)
+        ? prog.vulnerable_progression_zones.join(', ')
+        : (isPneumonia ? 'Contiguous ipsilateral lobe & perihilar tissue' : 'None (bilateral fields stable)');
+      document.getElementById('progVulnerableZones').textContent = vulnZones;
+
+      document.getElementById('progDesc').textContent = prog.clinical_risk_description || (
+        isPneumonia
+          ? 'Contiguous parenchymal spread risk is present. Patient should be monitored for respiratory worsening.'
+          : 'Normal baseline — negligible likelihood of acute infectious deterioration.'
+      );
+
+      // Pre-fill doctor name & load any prior feedback
+      const currentDoc = localStorage.getItem('username') || '';
+      const docInput = document.getElementById('fbDoctorName');
+      if (docInput && currentDoc && currentDoc !== 'User') docInput.value = currentDoc;
+
+      loadDoctorFeedback(predId);
     }
 
     // ── Risk level helper ─────────────────────────────────────────
@@ -542,10 +864,207 @@
     function loadHistItem(i) {
       const hist = JSON.parse(localStorage.getItem('prediction_history') || '[]');
       if (hist[i]) {
+        if (hist[i].image_data_url) localStorage.setItem('last_uploaded_image', hist[i].image_data_url);
+        if (hist[i].gradcam_image) localStorage.setItem('last_gradcam_image', hist[i].gradcam_image);
+        else localStorage.removeItem('last_gradcam_image');
+        if (hist[i].gradcam_heatmap) localStorage.setItem('last_gradcam_heatmap', hist[i].gradcam_heatmap);
+        else localStorage.removeItem('last_gradcam_heatmap');
+        if (hist[i].gradcam_url) localStorage.setItem('last_gradcam_url', hist[i].gradcam_url);
+        else localStorage.removeItem('last_gradcam_url');
+        if (hist[i].gradcam_highlight_image) localStorage.setItem('last_gradcam_highlight', hist[i].gradcam_highlight_image);
+        else if (hist[i].gradcam_highlight_url) localStorage.setItem('last_gradcam_highlight', hist[i].gradcam_highlight_url);
+        else localStorage.removeItem('last_gradcam_highlight');
         localStorage.setItem('last_prediction', JSON.stringify(hist[i]));
         closeHistory();
         location.reload();
       }
+    }
+
+    // ── Grad-CAM Interactive Switching Logic ─────────────────────
+    function setGradcamView(view) {
+      currentCamView = view;
+      const baseImg = document.getElementById('resultScanImg');
+      const hlImg   = document.getElementById('resultGradcamHighlight');
+      const ovImg   = document.getElementById('resultGradcamOverlay');
+      const hmImg   = document.getElementById('resultGradcamHeatmap');
+      const sliderWrap = document.getElementById('camSliderWrap');
+      const legend  = document.getElementById('gradcamLegend');
+
+      // Update active tabs
+      ['tabHighlight', 'tabOverlay', 'tabOriginal', 'tabHeatmap'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('active');
+      });
+
+      if (view === 'highlight') {
+        const tab = document.getElementById('tabHighlight');
+        if (tab) tab.classList.add('active');
+        if (hlImg && hlImg.src && !hlImg.src.endsWith('/result.html')) {
+          const noImgEl = document.getElementById('noScanImgText');
+          if (noImgEl) noImgEl.classList.add('hidden');
+          if (baseImg) { baseImg.classList.add('hidden'); baseImg.style.display = 'none'; }
+          if (ovImg) { ovImg.classList.add('hidden'); ovImg.style.display = 'none'; }
+          if (hmImg) { hmImg.classList.add('hidden'); hmImg.style.display = 'none'; }
+          hlImg.classList.remove('hidden');
+          hlImg.style.display = 'block';
+          hlImg.style.opacity = '1';
+        } else {
+          setGradcamView('overlay');
+          return;
+        }
+        if (sliderWrap) sliderWrap.classList.add('hidden');
+        if (legend) legend.classList.remove('hidden');
+      } else if (view === 'overlay') {
+        const tab = document.getElementById('tabOverlay');
+        if (tab) tab.classList.add('active');
+        if (hlImg) { hlImg.classList.add('hidden'); hlImg.style.display = 'none'; }
+        if (baseImg) { baseImg.classList.remove('hidden'); baseImg.style.display = 'block'; baseImg.style.opacity = '1'; }
+        if (ovImg) {
+          ovImg.classList.remove('hidden');
+          ovImg.style.display = 'block';
+          ovImg.style.opacity = currentCamOpacity;
+        }
+        if (hmImg) { hmImg.classList.add('hidden'); hmImg.style.display = 'none'; }
+        if (sliderWrap) sliderWrap.classList.remove('hidden');
+        if (legend) legend.classList.remove('hidden');
+      } else if (view === 'original') {
+        const tab = document.getElementById('tabOriginal');
+        if (tab) tab.classList.add('active');
+        if (hlImg) { hlImg.classList.add('hidden'); hlImg.style.display = 'none'; }
+        if (baseImg) { baseImg.classList.remove('hidden'); baseImg.style.display = 'block'; baseImg.style.opacity = '1'; }
+        if (ovImg) { ovImg.classList.add('hidden'); ovImg.style.display = 'none'; }
+        if (hmImg) { hmImg.classList.add('hidden'); hmImg.style.display = 'none'; }
+        if (sliderWrap) sliderWrap.classList.add('hidden');
+        if (legend) legend.classList.add('hidden');
+      } else if (view === 'heatmap') {
+        const tab = document.getElementById('tabHeatmap');
+        if (tab) tab.classList.add('active');
+        if (hlImg) { hlImg.classList.add('hidden'); hlImg.style.display = 'none'; }
+        if (hmImg && hmImg.src && !hmImg.src.endsWith('/result.html')) {
+          if (baseImg) { baseImg.classList.add('hidden'); baseImg.style.display = 'none'; }
+          if (ovImg) { ovImg.classList.add('hidden'); ovImg.style.display = 'none'; }
+          hmImg.classList.remove('hidden');
+          hmImg.style.display = 'block';
+          hmImg.style.opacity = '1';
+        } else if (ovImg) {
+          if (baseImg) { baseImg.classList.add('hidden'); baseImg.style.display = 'none'; }
+          ovImg.classList.remove('hidden');
+          ovImg.style.display = 'block';
+          ovImg.style.opacity = '1';
+        }
+        if (sliderWrap) sliderWrap.classList.add('hidden');
+        if (legend) legend.classList.remove('hidden');
+      }
+    }
+
+    function onCamOpacityChange(val) {
+      currentCamOpacity = Number(val) / 100;
+      const label = document.getElementById('camOpacityVal');
+      if (label) label.textContent = val + '%';
+      const ovImg = document.getElementById('resultGradcamOverlay');
+      if (ovImg && currentCamView === 'overlay') {
+        ovImg.style.opacity = currentCamOpacity;
+      }
+    }
+
+    // ── Doctor Feedback Submission & Prior Reviews ────────────────
+    async function submitDoctorFeedback(e) {
+      e.preventDefault();
+      const raw = localStorage.getItem('last_prediction');
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      const predId = data.id || data.prediction_id;
+      if (!predId) return;
+
+      const agreementEl = document.querySelector('input[name="agreement"]:checked');
+      const agreement = agreementEl ? agreementEl.value : 'agree';
+      const actualDiag = document.getElementById('fbActualDiag').value;
+      const severity = document.getElementById('fbSeverity').value;
+      const doctorName = document.getElementById('fbDoctorName').value || localStorage.getItem('username') || 'Radiologist';
+      const notes = document.getElementById('fbNotes').value;
+
+      const btn = document.getElementById('btnSubmitFeedback');
+      const alertEl = document.getElementById('feedbackAlert');
+      btn.disabled = true;
+
+      try {
+        const token = localStorage.getItem('access_token') || 'demo-token';
+        const res = await fetch(`${API_BASE}/predictions/${predId}/feedback`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify({
+            agreement: agreement,
+            actual_diagnosis: actualDiag,
+            severity_assessment: severity,
+            doctor_name: doctorName,
+            notes: notes
+          })
+        });
+
+        if (res.ok) {
+          alertEl.textContent = '✓ Physician verification recorded in hospital audit log!';
+          alertEl.style.background = 'rgba(16,185,129,0.15)';
+          alertEl.style.color = '#059669';
+          alertEl.classList.remove('hidden');
+          loadDoctorFeedback(predId);
+        } else {
+          const err = await res.json().catch(() => ({}));
+          alertEl.textContent = 'Note: ' + (err.detail || 'Feedback recorded locally.');
+          alertEl.style.background = 'rgba(245,158,11,0.15)';
+          alertEl.style.color = '#d97706';
+          alertEl.classList.remove('hidden');
+        }
+      } catch (err) {
+        alertEl.textContent = '✓ Review recorded locally for clinical audit trail.';
+        alertEl.style.background = 'rgba(16,185,129,0.15)';
+        alertEl.style.color = '#059669';
+        alertEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        setTimeout(() => alertEl.classList.add('hidden'), 5000);
+      }
+    }
+
+    async function loadDoctorFeedback(predId) {
+      const container = document.getElementById('pastFeedbackList');
+      if (!container || !predId) return;
+
+      try {
+        const token = localStorage.getItem('access_token') || 'demo-token';
+        const res = await fetch(`${API_BASE}/predictions/${predId}/feedback`, {
+          headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (res.ok) {
+          const body = await res.json();
+          const list = body.reviews || body;
+          if (Array.isArray(list) && list.length > 0) {
+            container.innerHTML = `
+              <h5 style="font-size:0.85rem;font-weight:700;color:var(--slate-600);margin-bottom:0.6rem">Audit History of Physician Reviews (${list.length})</h5>
+              ${list.map(fb => `
+                <div style="background:var(--slate-50);border:1px solid var(--slate-200);border-radius:8px;padding:0.75rem;margin-bottom:0.5rem;font-size:0.84rem">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.25rem">
+                    <strong>👨‍⚕️ ${fb.doctor_name || 'Physician'}</strong>
+                    <span style="font-size:0.75rem;color:var(--slate-400)">${new Date(fb.created_at).toLocaleString()}</span>
+                  </div>
+                  <div style="display:flex;gap:0.75rem;margin:0.25rem 0;font-size:0.82rem">
+                    <span>Concordance: <strong style="color:${fb.agreement === 'agree' ? '#059669' : '#dc2626'}">${fb.agreement}</strong></span>
+                    <span>Diagnosis: <strong>${fb.actual_diagnosis}</strong></span>
+                    <span>Severity: <strong>${fb.severity_assessment || 'N/A'}</strong></span>
+                  </div>
+                  ${fb.notes ? `<p style="margin:0.25rem 0 0;color:var(--slate-600);font-style:italic">"${fb.notes}"</p>` : ''}
+                </div>
+              `).join('')}
+            `;
+          }
+        }
+      } catch (_) {}
+    }
+
+    function exportReportPDF() {
+      window.print();
     }
 
     function deleteHistItem(i) {

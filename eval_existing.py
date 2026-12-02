@@ -154,8 +154,8 @@ def run_evaluation(model):
     out = os.path.join(config.LOG_DIR, "evaluation_results.json")
     with open(out, "w") as f:
         json.dump(results, f, indent=2)
-    print(f"\n[DONE] Results JSON  → {out}")
-    print(f"[DONE] Plots saved   → {config.LOG_DIR}/")
+    print(f"\n[DONE] Results JSON  -> {out}")
+    print(f"[DONE] Plots saved   -> {config.LOG_DIR}/")
     return results
 
 
@@ -172,7 +172,7 @@ def _plot_confusion_matrix(cm):
     plt.tight_layout()
     p = os.path.join(config.LOG_DIR, "confusion_matrix.png")
     plt.savefig(p, dpi=150); plt.close()
-    print(f"[PLOT] Confusion matrix → {p}")
+    print(f"[PLOT] Confusion matrix -> {p}")
 
 
 def _plot_roc(fpr, tpr, roc_auc):
@@ -187,7 +187,7 @@ def _plot_roc(fpr, tpr, roc_auc):
     plt.tight_layout()
     p = os.path.join(config.LOG_DIR, "roc_curve.png")
     plt.savefig(p, dpi=150); plt.close()
-    print(f"[PLOT] ROC curve        → {p}")
+    print(f"[PLOT] ROC curve        -> {p}")
 
 
 def _plot_pr(y_true, y_prob, ap):
@@ -202,7 +202,7 @@ def _plot_pr(y_true, y_prob, ap):
     plt.tight_layout()
     p = os.path.join(config.LOG_DIR, "pr_curve.png")
     plt.savefig(p, dpi=150); plt.close()
-    print(f"[PLOT] PR curve         → {p}")
+    print(f"[PLOT] PR curve         -> {p}")
 
 
 def _plot_summary(roc_auc, ap, f1, mcc, kappa, acc, sens, spec):
@@ -232,7 +232,7 @@ def _plot_summary(roc_auc, ap, f1, mcc, kappa, acc, sens, spec):
     plt.tight_layout()
     p = os.path.join(config.LOG_DIR, "metrics_summary.png")
     plt.savefig(p, dpi=150); plt.close()
-    print(f"[PLOT] Metrics summary  → {p}")
+    print(f"[PLOT] Metrics summary  -> {p}")
 
 
 if __name__ == "__main__":

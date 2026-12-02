@@ -1,6 +1,6 @@
 """
 dataset.py — Data loading, preprocessing, and augmentation pipeline
-Loads PneumoniaMNIST .npz → returns tf.data.Dataset splits
+Loads PneumoniaMNIST .npz -> returns tf.data.Dataset splits
 """
 
 import numpy as np
@@ -35,7 +35,7 @@ def load_npz():
 def preprocess_image(image, label):
     """Normalize, ensure 3 channels, resize."""
     image = image / 255.0
-    # Grayscale (H,W) or (H,W,1) → (H,W,3)
+    # Grayscale (H,W) or (H,W,1) -> (H,W,3)
     if len(image.shape) == 2:
         image = tf.stack([image, image, image], axis=-1)
     elif image.shape[-1] == 1:
@@ -93,7 +93,7 @@ def get_class_weights(labels):
     n_neg   = n_total - n_pos
     weight_0 = (n_total / (2.0 * n_neg))
     weight_1 = (n_total / (2.0 * n_pos))
-    print(f"[INFO] Class weights → Normal: {weight_0:.4f}, Pneumonia: {weight_1:.4f}")
+    print(f"[INFO] Class weights -> Normal: {weight_0:.4f}, Pneumonia: {weight_1:.4f}")
     return {0: weight_0, 1: weight_1}
 
 

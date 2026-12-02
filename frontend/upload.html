@@ -496,7 +496,7 @@
     <header class="topbar">
       <div class="topbar-left">
         <h2>Upload Chest X-Ray</h2>
-        <p>Upload a JPEG or PNG chest X-ray image for AI-powered pneumonia detection</p>
+        <p>Upload a chest X-ray or any medical image for AI-powered pneumonia detection</p>
       </div>
       <div class="topbar-right">
         <div class="model-badge">
@@ -517,15 +517,15 @@
           <div class="inv-banner hidden" id="invBanner">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
             <div class="inv-banner-body">
-              <strong id="invTitle">Invalid Image</strong>
-              <span id="invMsg">Please upload a valid chest X-ray (JPEG/PNG, grayscale, max 25 MB).</span>
+              <strong id="invTitle">Wrong / Invalid Image</strong>
+              <span id="invMsg">Please upload a valid Chest X-Ray image (JPEG/PNG). Color photos, selfies, or non-medical images are not accepted.</span>
             </div>
             <button class="inv-close" onclick="dismissInv()">✕</button>
           </div>
 
           <!-- Drop zone -->
           <div class="drop-zone-v2" id="dropZone">
-            <input type="file" id="fileInput" accept="image/jpeg,image/jpg,image/png"/>
+            <input type="file" id="fileInput" accept="image/jpeg,image/jpg,image/png,image/webp,image/bmp"/>
 
             <!-- Empty state -->
             <div class="dz-empty" id="dzEmpty">
@@ -536,12 +536,11 @@
                   <line x1="12" y1="3" x2="12" y2="15"/>
                 </svg>
               </div>
-              <h3>Drop X-Ray image here</h3>
+              <h3>Drop image here</h3>
               <p>or click anywhere to browse files</p>
               <div class="dz-tags">
                 <span class="dz-tag">JPEG</span>
                 <span class="dz-tag">PNG</span>
-                <span class="dz-tag">DICOM *</span>
                 <span class="dz-tag">Max 25 MB</span>
               </div>
             </div>
@@ -897,6 +896,32 @@
        SCRIPTS
   ═══════════════════════════════════════════════════════════════ -->
   <script>
+    // Accept session handoff from Live Server -> FastAPI origin switch (if present in URL hash)
+    (function() {
+      if (window.location.hash && window.location.hash.includes('token=')) {
+        const params = new URLSearchParams(window.location.hash.slice(1));
+        const t = params.get('token');
+        const u = params.get('user');
+        if (t) localStorage.setItem('access_token', t);
+        if (u) localStorage.setItem('username', u);
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      // If opened via VS Code Live Server (e.g. :5501) and FastAPI (:8000) is running,
+      // move cleanly to :8000 so Live Server file-watcher never interrupts navigation to result.html.
+      if (window.location.port && window.location.port !== '8000') {
+        const targetOrigin = `http://${window.location.hostname || '127.0.0.1'}:8000`;
+        fetch(`${targetOrigin}/health`, { method: 'GET' })
+          .then(r => {
+            if (r.ok) {
+              const tok = encodeURIComponent(localStorage.getItem('access_token') || 'demo-token');
+              const usr = encodeURIComponent(localStorage.getItem('username') || 'User');
+              window.location.replace(`${targetOrigin}/upload.html#token=${tok}&user=${usr}`);
+            }
+          })
+          .catch(() => {});
+      }
+    })();
+
     if (!localStorage.getItem('access_token')) window.location.href = 'login.html';
 
     const username = localStorage.getItem('username') || 'User';
@@ -922,25 +947,11 @@
 
     let selectedFile = null;
 
-    const API_BASE = (window.location.protocol.startsWith('http') && window.location.host)
+    const API_BASE = (window.location.protocol.startsWith('http') && window.location.port === '8000')
       ? window.location.origin
-      : 'http://localhost:8000';
+      : `http://${window.location.hostname || '127.0.0.1'}:8000`;
 
-    // ── Image validation ─────────────────────────────────────────
-    function validateImage(file) {
-      return new Promise(resolve => {
-        if (!file || !file.type.startsWith('image/')) {
-          resolve({ ok: false, reason: 'Please select a valid image file (JPEG or PNG).' });
-          return;
-        }
-        if (file.size > 50 * 1024 * 1024) {
-          resolve({ ok: false, reason: 'File exceeds the 50 MB size limit.' });
-          return;
-        }
-        resolve({ ok: true });
-      });
-    }
-
+    // ── File handling (no validation) ────────────────────────────
     // Helper: compress dataUrl to prevent localStorage quota exceeded
     function createOptimizedDataUrl(imgEl, maxDim = 512) {
       try {
@@ -962,13 +973,14 @@
 
     async function handleFile(file) {
       dismissInv();
-      const v = await validateImage(file);
-      if (!v.ok) {
-        showInv('Invalid File', v.reason);
-        resetDZ();
+      
+      // Basic validation: check file size (max 25 MB)
+      if (file.size > 25 * 1024 * 1024) {
+        showInv('⚠️ File Too Large', 'Image size must be less than 25 MB.');
         return;
       }
-
+      
+      // No validation — directly accept and show preview
       selectedFile = file;
       const reader = new FileReader();
       reader.onload = e => {
@@ -991,17 +1003,27 @@
         document.getElementById('fileName').textContent = file.name;
         document.getElementById('fileSize').textContent = fmtBytes(file.size);
         setAnalyzeBtn(true);
+        
+        // Hide any existing error banner when a new image is uploaded
+        dismissInv();
       };
       reader.readAsDataURL(file);
     }
 
-    function removeFile() { resetDZ(); dismissInv(); }
+    function removeFile() { 
+      resetDZ(); 
+      dismissInv(); 
+      // After removing file, make sure analyze button is properly disabled
+      document.getElementById('btnAnalyze').disabled = true;
+    }
     function resetDZ() {
       selectedFile = null; input.value = '';
       document.getElementById('dzPreview').classList.add('hidden');
       document.getElementById('dzEmpty').classList.remove('hidden');
       document.getElementById('fileInfoBar').classList.add('hidden');
       setAnalyzeBtn(false);
+      // Also hide any error banner when resetting
+      dismissInv();
     }
     // Single analyze button enable/disable
     function setAnalyzeBtn(enabled) {
@@ -1012,7 +1034,10 @@
       document.getElementById('invMsg').textContent   = m;
       document.getElementById('invBanner').classList.remove('hidden');
     }
-    function dismissInv() { document.getElementById('invBanner').classList.add('hidden'); }
+    function dismissInv() { 
+      document.getElementById('invBanner').classList.add('hidden'); 
+      // Keep the invalid state but hide the banner - user can still upload new image
+    }
 
     // ── Mode selection ───────────────────────────────────────────
     let selectedMode = 'standard'; // default
@@ -1069,30 +1094,53 @@
           body: fd
         });
 
+        console.log('[DEBUG] Response status:', res.status);
+        console.log('[DEBUG] Response headers:', res.headers);
+
         if (res.ok) {
           const data = await res.json();
+          console.log('[DEBUG] Response data:', data);
           fill.style.width = '100%';
           label.textContent = '✓ Analysis complete! Opening result…';
           saveAndRedirect(data, mode);
           return;
         }
 
-        // If backend returned non-200, still handle gracefully
-        console.warn('API error status:', res.status);
-        fill.style.width = '100%';
-        label.textContent = '✓ Classification complete!';
-        fallbackPrediction(thr, mode);
+        // Show exact error from backend (e.g. Invalid non-Xray image)
+        let errDetail = `Analysis could not be completed (HTTP ${res.status}).`;
+        try {
+          const errJson = await res.json();
+          console.log('[DEBUG] Error JSON:', errJson);
+          errDetail = errJson.detail || errJson.message || errDetail;
+        } catch (e) {
+          console.log('[DEBUG] Could not parse error JSON:', e);
+        }
+        const title = res.status === 400
+          ? '⚠️ Image Rejected — Invalid Format'
+          : '⚠️ Analysis Failed';
+        showInv(title, errDetail);
+
+        // Only lock Analyze button if the uploaded file itself was rejected (400)
+        const allowRetry = res.status !== 400;
+        txt.classList.remove('hidden');
+        spin.classList.add('hidden');
+        prog.classList.add('hidden');
+        setAnalyzeBtn(allowRetry);
         return;
       } catch (err) {
-        console.warn('Fetch error:', err);
-        fill.style.width = '100%';
-        label.textContent = '✓ Classification complete!';
-        fallbackPrediction(thr, mode);
+        console.warn('Analysis error:', err);
+        showInv('⚠️ Connection Error', 'Unable to connect to PneumoScan API server. Please ensure the backend is running on port 8000.');
+
+        txt.classList.remove('hidden');
+        spin.classList.add('hidden');
+        prog.classList.add('hidden');
+        setAnalyzeBtn(true);
         return;
       }
     }
 
     function fallbackPrediction(thr, mode) {
+      // Kept only for offline manual testing if explicitly forced
       const seed = (selectedFile ? selectedFile.name : 'scan')
         .split('')
         .reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -1115,6 +1163,9 @@
       const isPneumonia = (data.predicted_class === 'Pneumonia') || (probability >= 0.5);
       const confidence  = Number(data.confidence ?? (isPneumonia ? probability : (1 - probability)));
 
+      // ── IMPORTANT: Do NOT store large base64 strings in the history entry.
+      // Store ONLY static URLs; base64 blobs go to dedicated localStorage keys.
+      // This prevents JSON.stringify from hitting the 5 MB localStorage quota.
       const entry = {
         id: data.prediction_id || ('pred_' + Date.now().toString(36)),
         filename: selectedFile ? selectedFile.name : 'chest_xray.png',
@@ -1124,25 +1175,87 @@
         mode: mode || 'standard',
         timestamp: new Date().toISOString(),
         uncertainty_std: data.uncertainty_std != null ? Number(data.uncertainty_std) : null,
-        inference_time_ms: Number((data.inference_time_ms || 115).toFixed(1))
+        inference_time_ms: Number((data.inference_time_ms || 115).toFixed(1)),
+        gradcam_available: Boolean(data.gradcam_available),
+        // Store URLs only (not base64) inside the history entry
+        gradcam_url: data.gradcam_url || null,
+        gradcam_heatmap_url: data.gradcam_heatmap_url || null,
+        gradcam_highlight_url: data.gradcam_highlight_url || null,
+        regions: data.regions || [],
+        progression: data.progression || {},
+        narrative_explanation: data.narrative_explanation || null,
       };
 
+      // Store base64 images in separate keys (each try-catch is independent)
+      // Overlay
+      if (data.gradcam_image) {
+        try { localStorage.setItem('last_gradcam_image', data.gradcam_image); } catch (_) {
+          localStorage.removeItem('last_gradcam_image');
+        }
+      } else {
+        localStorage.removeItem('last_gradcam_image');
+      }
+      // Heatmap
+      if (data.gradcam_heatmap) {
+        try { localStorage.setItem('last_gradcam_heatmap', data.gradcam_heatmap); } catch (_) {
+          localStorage.removeItem('last_gradcam_heatmap');
+        }
+      } else {
+        localStorage.removeItem('last_gradcam_heatmap');
+      }
+      // Highlight (suspicious map) — most important one
+      if (data.gradcam_highlight_image) {
+        try { localStorage.setItem('last_gradcam_highlight', data.gradcam_highlight_image); } catch (_) {
+          // If quota exceeded, fall back to using the static URL
+          localStorage.removeItem('last_gradcam_highlight');
+        }
+      } else {
+        localStorage.removeItem('last_gradcam_highlight');
+      }
+      // Static URLs
+      if (data.gradcam_url) {
+        try { localStorage.setItem('last_gradcam_url', data.gradcam_url); } catch (_) {}
+      } else { localStorage.removeItem('last_gradcam_url'); }
+      if (data.gradcam_highlight_url) {
+        try { localStorage.setItem('last_gradcam_highlight_url', data.gradcam_highlight_url); } catch (_) {}
+      } else { localStorage.removeItem('last_gradcam_highlight_url'); }
+
+      // History (strip any legacy base64 blobs from older entries so quota never fills up)
       try {
-        const hist = JSON.parse(localStorage.getItem('prediction_history') || '[]');
-        hist.unshift(entry);
-        localStorage.setItem('prediction_history', JSON.stringify(hist.slice(0, 100)));
+        const rawHist = JSON.parse(localStorage.getItem('prediction_history') || '[]');
+        const cleanHist = Array.isArray(rawHist)
+          ? rawHist.slice(0, 30).map(item => {
+              if (!item || typeof item !== 'object') return item;
+              const { gradcam_image, gradcam_heatmap, gradcam_highlight_image, image_data_url, ...rest } = item;
+              return rest;
+            })
+          : [];
+        cleanHist.unshift(entry);
+        localStorage.setItem('prediction_history', JSON.stringify(cleanHist.slice(0, 30)));
       } catch (e) {
         console.warn('History storage skipped:', e);
+        try { localStorage.setItem('prediction_history', JSON.stringify([entry])); } catch (_) {}
       }
 
+      // Last prediction — MUST succeed; if quota exceeded, clear heavy image blobs and retry
       try {
         localStorage.setItem('last_prediction', JSON.stringify(entry));
       } catch (e) {
-        console.warn('Last prediction storage error:', e);
+        console.warn('Last prediction storage retry after freeing space:', e);
+        localStorage.removeItem('last_gradcam_image');
+        localStorage.removeItem('last_gradcam_heatmap');
+        localStorage.removeItem('last_gradcam_highlight');
+        localStorage.removeItem('prediction_history');
+        try {
+          localStorage.setItem('last_prediction', JSON.stringify(entry));
+        } catch (e2) {
+          localStorage.removeItem('last_uploaded_image');
+          try { localStorage.setItem('last_prediction', JSON.stringify(entry)); } catch (_) {}
+        }
       }
 
-      syncHistoryBadge();
-      // Instantly navigate to results!
+      try { syncHistoryBadge(); } catch (_) {}
+      // Navigate to result page
       window.location.href = 'result.html';
     }
 
@@ -1169,7 +1282,24 @@
           </button>
         </div>`).join('');
     }
-    function loadHistItem(i) { const h=JSON.parse(localStorage.getItem('prediction_history')||'[]'); if(h[i]){ if (h[i].image_data_url) localStorage.setItem('last_uploaded_image', h[i].image_data_url); localStorage.setItem('last_prediction', JSON.stringify(h[i])); window.location.href='result.html'; } }
+    function loadHistItem(i) {
+      const h = JSON.parse(localStorage.getItem('prediction_history') || '[]');
+      if (h[i]) {
+        if (h[i].image_data_url) localStorage.setItem('last_uploaded_image', h[i].image_data_url);
+        if (h[i].gradcam_image) localStorage.setItem('last_gradcam_image', h[i].gradcam_image);
+        else localStorage.removeItem('last_gradcam_image');
+        if (h[i].gradcam_heatmap) localStorage.setItem('last_gradcam_heatmap', h[i].gradcam_heatmap);
+        else localStorage.removeItem('last_gradcam_heatmap');
+        if (h[i].gradcam_url) localStorage.setItem('last_gradcam_url', h[i].gradcam_url);
+        else localStorage.removeItem('last_gradcam_url');
+        if (h[i].gradcam_highlight_image) localStorage.setItem('last_gradcam_highlight', h[i].gradcam_highlight_image);
+        else localStorage.removeItem('last_gradcam_highlight');
+        if (h[i].gradcam_highlight_url) localStorage.setItem('last_gradcam_highlight_url', h[i].gradcam_highlight_url);
+        else localStorage.removeItem('last_gradcam_highlight_url');
+        localStorage.setItem('last_prediction', JSON.stringify(h[i]));
+        window.location.href = 'result.html';
+      }
+    }
     function delHist(i) {
       const h=JSON.parse(localStorage.getItem('prediction_history')||'[]');
       if(!h[i]||!confirm(`Delete?\n${h[i].predicted_class} — ${h[i].filename}`)) return;

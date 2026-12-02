@@ -1,9 +1,9 @@
 """
 run_pipeline.py — Complete Training + Evaluation Pipeline Runner
 Usage:
-    python run_pipeline.py              → Train + Evaluate
-    python run_pipeline.py --eval-only  → Evaluate existing saved model
-    python run_pipeline.py --train-only → Train only
+    python run_pipeline.py              -> Train + Evaluate
+    python run_pipeline.py --eval-only  -> Evaluate existing saved model
+    python run_pipeline.py --train-only -> Train only
 """
 
 from __future__ import annotations
@@ -115,8 +115,8 @@ def run_training():
     with open(os.path.join(config.MODEL_DIR, "model_meta.json"), "w") as f:
         json.dump(meta, f, indent=2)
 
-    print(f"\n[DONE] Final model saved  → {final_path}")
-    print(f"[DONE] Best checkpoint    → {final_ckpt}")
+    print(f"\n[DONE] Final model saved  -> {final_path}")
+    print(f"[DONE] Best checkpoint    -> {final_ckpt}")
     print(f"[DONE] model_meta.json    saved")
     return model, test_ds, raw
 
@@ -132,7 +132,7 @@ def run_evaluation(model=None, test_ds=None):
     # Load model if not passed
     if model is None:
         model_path = os.path.join(config.MODEL_DIR, f"final_{config.MODEL_NAME}.keras")
-        print(f"[INFO] Loading model → {model_path}")
+        print(f"[INFO] Loading model -> {model_path}")
         model = tf.keras.models.load_model(model_path, safe_mode=False)
 
     # Build test pipeline if not passed
@@ -230,8 +230,8 @@ def run_evaluation(model=None, test_ds=None):
     out_path = os.path.join(config.LOG_DIR, "evaluation_results.json")
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
-    print(f"\n[DONE] Results JSON  → {out_path}")
-    print(f"[DONE] Plots saved   → {config.LOG_DIR}/")
+    print(f"\n[DONE] Results JSON  -> {out_path}")
+    print(f"[DONE] Plots saved   -> {config.LOG_DIR}/")
     return results
 
 
@@ -253,7 +253,7 @@ def _plot_confusion_matrix(y_true, y_pred, cm):
     path = os.path.join(config.LOG_DIR, "confusion_matrix.png")
     plt.savefig(path, dpi=150)
     plt.close()
-    print(f"[PLOT] Confusion matrix → {path}")
+    print(f"[PLOT] Confusion matrix -> {path}")
 
 
 def _plot_roc_curve(fpr, tpr, roc_auc):
@@ -271,7 +271,7 @@ def _plot_roc_curve(fpr, tpr, roc_auc):
     path = os.path.join(config.LOG_DIR, "roc_curve.png")
     plt.savefig(path, dpi=150)
     plt.close()
-    print(f"[PLOT] ROC curve        → {path}")
+    print(f"[PLOT] ROC curve        -> {path}")
 
 
 def _plot_pr_curve(y_true, y_prob, ap):
@@ -289,7 +289,7 @@ def _plot_pr_curve(y_true, y_prob, ap):
     path = os.path.join(config.LOG_DIR, "pr_curve.png")
     plt.savefig(path, dpi=150)
     plt.close()
-    print(f"[PLOT] PR curve         → {path}")
+    print(f"[PLOT] PR curve         -> {path}")
 
 
 def _plot_metric_summary(roc_auc, ap, f1, mcc, kappa, acc, sens, spec):
@@ -325,7 +325,7 @@ def _plot_metric_summary(roc_auc, ap, f1, mcc, kappa, acc, sens, spec):
     path = os.path.join(config.LOG_DIR, "metrics_summary.png")
     plt.savefig(path, dpi=150)
     plt.close()
-    print(f"[PLOT] Metrics summary  → {path}")
+    print(f"[PLOT] Metrics summary  -> {path}")
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -367,7 +367,7 @@ if __name__ == "__main__":
         run_training()
 
     else:
-        # Default: Train → Evaluate
+        # Default: Train -> Evaluate
         model, test_ds, _ = run_training()
         run_evaluation(model=model, test_ds=test_ds)
 

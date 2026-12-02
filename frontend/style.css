@@ -505,11 +505,137 @@ input, select { font-family: inherit; }
 /* Result grid */
 .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-bottom: 1.5rem; align-items: stretch; }
 
-/* Left Side: Analyzed Chest X-Ray */
+/* Left Side: Analyzed Chest X-Ray & Grad-CAM */
 .scan-preview-card {
   display: flex;
   flex-direction: column;
 }
+.card-header-flex {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.85rem;
+}
+.gradcam-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #0284c7;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(14, 165, 233, 0.25);
+  border-radius: 9999px;
+  padding: 0.25rem 0.65rem;
+}
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #0284c7;
+  box-shadow: 0 0 8px #0284c7;
+  animation: pulse-glow 1.8s infinite;
+}
+@keyframes pulse-glow {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.4); opacity: 0.6; }
+}
+
+/* Grad-CAM Toolbar & View Mode Tabs */
+.gradcam-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+}
+.cam-tabs {
+  display: flex;
+  gap: 0.4rem;
+  background: var(--slate-200);
+  padding: 0.25rem;
+  border-radius: 8px;
+}
+.cam-tab-btn {
+  flex: 1;
+  padding: 0.45rem 0.5rem;
+  border: none;
+  background: transparent;
+  color: var(--slate-600);
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  transition: all 0.18s ease;
+}
+.cam-tab-btn:hover {
+  color: var(--slate-900);
+  background: rgba(255, 255, 255, 0.6);
+}
+.cam-tab-btn.active {
+  background: #ffffff;
+  color: var(--indigo);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  font-weight: 700;
+}
+
+/* Opacity slider row */
+.cam-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.1rem 0.25rem;
+}
+.cam-slider-header {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  color: var(--slate-600);
+  white-space: nowrap;
+}
+.cam-slider-title {
+  font-weight: 500;
+}
+.cam-slider-val {
+  font-weight: 700;
+  color: var(--indigo);
+}
+.cam-range-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 5px;
+  background: var(--slate-300);
+  outline: none;
+  cursor: pointer;
+}
+.cam-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--indigo);
+  cursor: pointer;
+  box-shadow: 0 2px 5px rgba(99, 102, 241, 0.4);
+  transition: transform 0.12s ease;
+}
+.cam-range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.25);
+}
+
+/* Interactive scan stage holding base and overlay */
 .scan-img-wrapper {
   flex: 1;
   display: flex;
@@ -517,22 +643,89 @@ input, select { font-family: inherit; }
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  min-height: 240px;
+  min-height: 250px;
   background: var(--slate-50);
   border-radius: 12px;
   border: 1px solid var(--slate-200);
   overflow: hidden;
+  position: relative;
 }
-.scan-img-wrapper img {
-  max-height: 250px;
+.scan-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+}
+.scan-stage-img {
+  max-height: 260px;
   max-width: 100%;
   border-radius: 8px;
   object-fit: contain;
   box-shadow: 0 4px 14px rgba(0,0,0,0.08);
   transition: transform 0.2s ease;
 }
-.scan-img-wrapper img:hover {
-  transform: scale(1.02);
+.scan-stage-img:hover {
+  transform: scale(1.015);
+}
+.scan-stage-img.base-img {
+  display: block;
+}
+.scan-stage-img.overlay-img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+  mix-blend-mode: normal;
+  transition: opacity 0.15s ease-out;
+}
+.scan-stage-img.heatmap-img {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+}
+
+/* Attention Heatmap Legend */
+.gradcam-legend {
+  margin-top: 0.85rem;
+  padding: 0.65rem 0.8rem;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.legend-scale {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.scale-label-low {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #0284c7;
+  white-space: nowrap;
+}
+.scale-label-high {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #dc2626;
+  white-space: nowrap;
+}
+.scale-gradient-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #000080, #0000ff, #00ffff, #00ff00, #ffff00, #ff0000, #800000);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.2);
+}
+.legend-desc {
+  font-size: 0.72rem;
+  color: var(--slate-500);
+  line-height: 1.35;
+  margin: 0;
 }
 
 /* Right Side: Score & Confidence Breakdown */
@@ -776,6 +969,22 @@ input, select { font-family: inherit; }
 .modal-box input:focus { border-color: var(--indigo); background: rgba(99,102,241,.04); }
 .modal-box .input-icon { color: var(--slate-400); }
 
+/* Small button utility */
+.btn-sm { padding: 0.45rem 0.9rem !important; font-size: 0.8rem !important; }
+
+/* ── Print Styles for Clinical Radiology Report ────────────────── */
+@media print {
+  .sidebar, .topbar-right, .result-actions, .history-drawer, .drawer-overlay,
+  .cam-tabs, .cam-slider-wrap, .btn-primary, .btn-outline, #doctorFeedbackCard {
+    display: none !important;
+  }
+  .main-content { margin-left: 0 !important; padding: 0 !important; }
+  .card { box-shadow: none !important; border: 1px solid #ccc !important; break-inside: avoid; }
+  body { background: #fff !important; color: #000 !important; }
+  .scan-img-wrapper { max-height: 350px !important; }
+}
+
+
 /* ── Upload redesign — metrics row responsive ─────────────────── */
 @media (max-width: 1300px) {
   .metrics-row { grid-template-columns: repeat(2, 1fr); }
@@ -795,3 +1004,19 @@ input, select { font-family: inherit; }
 }
 .modal-box .input-wrapper input:focus { border-color: var(--indigo); background: rgba(99,102,241,.04); }
 .modal-box .input-icon { color: var(--slate-400); }
+
+/* Small button utility */
+.btn-sm { padding: 0.45rem 0.9rem !important; font-size: 0.8rem !important; }
+
+/* ── Print Styles for Clinical Radiology Report ────────────────── */
+@media print {
+  .sidebar, .topbar-right, .result-actions, .history-drawer, .drawer-overlay,
+  .cam-tabs, .cam-slider-wrap, .btn-primary, .btn-outline, #doctorFeedbackCard {
+    display: none !important;
+  }
+  .main-content { margin-left: 0 !important; padding: 0 !important; }
+  .card { box-shadow: none !important; border: 1px solid #ccc !important; break-inside: avoid; }
+  body { background: #fff !important; color: #000 !important; }
+  .scan-img-wrapper { max-height: 350px !important; }
+}
+

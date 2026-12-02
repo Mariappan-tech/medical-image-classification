@@ -34,6 +34,7 @@ from backend.database import (
     revoke_session,
     revoke_all_sessions,
     update_last_login,
+    update_user_password,
     insert_audit_log,
 )
 
@@ -59,6 +60,10 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+class ResetPasswordRequest(BaseModel):
+    identifier:   str   # username or email
+    new_password: str
 
 class TokenResponse(BaseModel):
     access_token:  str
@@ -99,6 +104,7 @@ def create_access_token(user_id: str, username: str, role: str) -> tuple[str, st
         "role":     role,
         "exp":      expire,
         "type":     "access",
+        "jti":      secrets.token_hex(8),
     }
     token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
     return token, _hash_token(token)
@@ -111,6 +117,7 @@ def create_refresh_token(user_id: str) -> tuple[str, str]:
         "sub":  user_id,
         "exp":  expire,
         "type": "refresh",
+        "jti":  secrets.token_hex(8),
     }
     token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
     return token, _hash_token(token)
@@ -242,8 +249,8 @@ def register_user(data: RegisterRequest, ip: str = None, ua: str = None) -> User
                          detail={"reason": "email_taken"}, ip_address=ip)
         raise HTTPException(status_code=409, detail="Email already registered.")
 
-    if len(data.password) < 8:
-        raise HTTPException(status_code=422, detail="Password must be at least 8 characters.")
+    if len(data.password) < 6:
+        raise HTTPException(status_code=422, detail="Password must be at least 6 characters.")
 
     hashed  = hash_password(data.password)
     user    = create_user(data.username, data.email, hashed, data.role)
@@ -257,11 +264,12 @@ def register_user(data: RegisterRequest, ip: str = None, ua: str = None) -> User
 
 def login_user(data: LoginRequest, ip: str = None,
                ua: str = None) -> TokenResponse:
-    """Authenticate user and return JWT tokens."""
-    user = get_user_by_username(data.username)
+    """Authenticate user (by username or email) and return JWT tokens."""
+    ident = data.username.strip()
+    user = get_user_by_username(ident) or get_user_by_email(ident)
 
     if not user or not verify_password(data.password, user["hashed_password"]):
-        insert_audit_log("LOGIN", "FAILURE", username=data.username,
+        insert_audit_log("LOGIN", "FAILURE", username=ident,
                          resource="/auth/login",
                          detail={"reason": "bad_credentials"}, ip_address=ip)
         raise HTTPException(
@@ -285,7 +293,7 @@ def login_user(data: LoginRequest, ip: str = None,
     update_last_login(user["id"])
 
     insert_audit_log("LOGIN", "SUCCESS", user_id=user["id"],
-                     username=data.username, resource="/auth/login",
+                     username=user["username"], resource="/auth/login",
                      ip_address=ip, user_agent=ua)
 
     return TokenResponse(
@@ -293,6 +301,36 @@ def login_user(data: LoginRequest, ip: str = None,
         refresh_token=refresh_token,
         expires_in=ACCESS_TOKEN_TTL * 60,
     )
+
+
+def reset_user_password(data: ResetPasswordRequest, ip: str = None, ua: str = None) -> dict:
+    """Reset password for an existing user (matched by username or email)."""
+    ident = data.identifier.strip()
+    if not ident:
+        raise HTTPException(status_code=422, detail="Please enter your username or email.")
+    if len(data.new_password) < 6:
+        raise HTTPException(status_code=422, detail="New password must be at least 6 characters.")
+
+    user = get_user_by_username(ident) or get_user_by_email(ident)
+    if not user:
+        insert_audit_log("PASSWORD_RESET", "FAILURE", username=ident,
+                         resource="/auth/reset-password",
+                         detail={"reason": "user_not_found"}, ip_address=ip)
+        raise HTTPException(
+            status_code=404,
+            detail=f"Account '{ident}' not found. Please switch to the Register tab to create it.",
+        )
+
+    update_user_password(user["id"], hash_password(data.new_password))
+    revoke_all_sessions(user["id"])
+    insert_audit_log("PASSWORD_RESET", "SUCCESS", user_id=user["id"],
+                     username=user["username"], resource="/auth/reset-password",
+                     ip_address=ip, user_agent=ua)
+    return {
+        "status": "ok",
+        "username": user["username"],
+        "message": f"Password updated for '{user['username']}'. You can now sign in.",
+    }
 
 
 def logout_user(token: str, user_id: str = None, username: str = None,

@@ -1,4 +1,4 @@
-﻿"""
+"""
 training.py — Two-phase training pipeline with callbacks, LR scheduling,
 class-weight handling, and TensorBoard logging.
 """
@@ -28,13 +28,13 @@ def build_callbacks(phase: str, lr: float):
     callbacks = [
         tf.keras.callbacks.ModelCheckpoint(
             filepath=ckpt_path,
-            monitor="val_auc",
+            monitor="val_accuracy",   # monitor accuracy directly
             mode="max",
             save_best_only=True,
             verbose=1,
         ),
         tf.keras.callbacks.EarlyStopping(
-            monitor="val_auc",
+            monitor="val_accuracy",   # stop based on accuracy
             mode="max",
             patience=config.PATIENCE,
             min_delta=config.MIN_DELTA,
@@ -43,9 +43,9 @@ def build_callbacks(phase: str, lr: float):
         ),
         tf.keras.callbacks.ReduceLROnPlateau(
             monitor="val_loss",
-            factor=0.5,
-            patience=3,
-            min_lr=1e-7,
+            factor=0.3,              # more aggressive LR reduction
+            patience=4,
+            min_lr=1e-8,
             verbose=1,
         ),
         tf.keras.callbacks.TensorBoard(
@@ -64,7 +64,7 @@ def build_callbacks(phase: str, lr: float):
 def compile_model(model, lr):
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate=lr),
-        loss=tf.keras.losses.BinaryCrossentropy(label_smoothing=0.05),
+        loss=tf.keras.losses.BinaryCrossentropy(),   # NO label_smoothing — hurts accuracy
         metrics=[
             tf.keras.metrics.BinaryAccuracy(name="accuracy"),
             tf.keras.metrics.AUC(name="auc"),
@@ -88,7 +88,7 @@ def plot_history(history, phase: str):
     plot_path = os.path.join(config.LOG_DIR, f"history_{phase}.png")
     plt.savefig(plot_path, dpi=150)
     plt.close()
-    print(f"[INFO] History plot saved → {plot_path}")
+    print(f"[INFO] History plot saved -> {plot_path}")
 
 
 # ─── Main Training ────────────────────────────────────────────────────────────
@@ -144,8 +144,8 @@ def train():
     # Save final model
     final_path = os.path.join(config.MODEL_DIR, f"final_{config.MODEL_NAME}.keras")
     model.save(final_path)
-    print(f"\n[INFO] Final model saved → {final_path}")
-    print(f"[INFO] Best checkpoint   → {final_ckpt}")
+    print(f"\n[INFO] Final model saved -> {final_path}")
+    print(f"[INFO] Best checkpoint   -> {final_ckpt}")
 
     # Save metadata
     meta = {

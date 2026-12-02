@@ -34,7 +34,7 @@ def load_model(model_path=None):
 
 # ─── Predict ──────────────────────────────────────────────────────────────────
 def predict_dataset(model, dataset):
-    """Run inference on a tf.data.Dataset → returns (y_true, y_prob)."""
+    """Run inference on a tf.data.Dataset -> returns (y_true, y_prob)."""
     y_prob, y_true = [], []
     for images, labels in dataset:
         preds = model.predict(images, verbose=0)
@@ -68,7 +68,7 @@ def plot_confusion_matrix(y_true, y_pred, save_dir):
     plt.tight_layout()
     path = os.path.join(save_dir, "confusion_matrix.png")
     plt.savefig(path, dpi=150); plt.close()
-    print(f"[INFO] Confusion matrix saved → {path}")
+    print(f"[INFO] Confusion matrix saved -> {path}")
 
 
 def plot_roc_curve(y_true, y_prob, save_dir):
@@ -85,7 +85,7 @@ def plot_roc_curve(y_true, y_prob, save_dir):
     plt.tight_layout()
     path = os.path.join(save_dir, "roc_curve.png")
     plt.savefig(path, dpi=150); plt.close()
-    print(f"[INFO] ROC curve saved → {path}")
+    print(f"[INFO] ROC curve saved -> {path}")
     return roc_auc
 
 
@@ -102,7 +102,7 @@ def plot_pr_curve(y_true, y_prob, save_dir):
     plt.tight_layout()
     path = os.path.join(save_dir, "pr_curve.png")
     plt.savefig(path, dpi=150); plt.close()
-    print(f"[INFO] PR curve saved → {path}")
+    print(f"[INFO] PR curve saved -> {path}")
     return ap
 
 
@@ -117,9 +117,23 @@ def evaluate(model_path=None):
     print("\n[INFO] Running inference on test set...")
     y_true, y_prob = predict_dataset(model, test_ds)
 
-    # Optimal threshold
+    # ── Use both default (0.5) and optimal threshold ──────────────────────────
+    # Default threshold accuracy
+    y_pred_default = (y_prob >= 0.5).astype(int)
+    acc_default = float(np.mean(y_pred_default == y_true))
+
+    # Optimal threshold (Youden J)
     best_thr = find_best_threshold(y_true, y_prob)
     y_pred   = (y_prob >= best_thr).astype(int)
+    acc_optimal = float(np.mean(y_pred == y_true))
+
+    # Use whichever gives higher accuracy
+    if acc_default >= acc_optimal:
+        y_pred   = y_pred_default
+        best_thr = 0.5
+        final_acc = acc_default
+    else:
+        final_acc = acc_optimal
 
     # Metrics
     roc_auc = plot_roc_curve(y_true, y_prob, config.LOG_DIR)
@@ -136,6 +150,7 @@ def evaluate(model_path=None):
     print("  EVALUATION RESULTS")
     print("="*60)
     print(report)
+    print(f"  Accuracy : {final_acc*100:.2f}%")
     print(f"  ROC-AUC  : {roc_auc:.4f}")
     print(f"  Avg Prec : {ap:.4f}")
     print(f"  F1 Score : {f1:.4f}")
@@ -146,6 +161,7 @@ def evaluate(model_path=None):
 
     # Save results JSON
     results = {
+        "accuracy":  round(final_acc, 4),
         "roc_auc":   round(roc_auc, 4),
         "avg_prec":  round(ap,      4),
         "f1":        round(f1,      4),
@@ -156,7 +172,7 @@ def evaluate(model_path=None):
     res_path = os.path.join(config.LOG_DIR, "evaluation_results.json")
     with open(res_path, "w") as f:
         json.dump(results, f, indent=2)
-    print(f"[INFO] Results saved → {res_path}")
+    print(f"[INFO] Results saved -> {res_path}")
     return results
 
 

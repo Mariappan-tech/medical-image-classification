@@ -142,7 +142,7 @@
               <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
             </svg>
             <select id="reg-role">
-              <option value="patient">Patient</option>
+              <option value="user">Patient / User</option>
               <option value="radiologist">Radiologist</option>
               <option value="admin">Admin</option>
             </select>
@@ -161,7 +161,7 @@
     <p class="auth-footer">EfficientNetB3 · PneumoniaMNIST · Powered by TensorFlow</p>
   </div>
 
-  <!-- ── Forgot Password Modal ─────────────────────────────────── -->
+  <!-- ── Forgot / Reset Password Modal ─────────────────────────── -->
   <div class="modal-overlay hidden" id="forgotOverlay">
     <div class="modal-box">
       <div class="modal-header">
@@ -170,24 +170,49 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <p class="modal-desc">Enter your registered email to receive a reset link.</p>
-      <div class="input-wrapper" style="margin-top:1rem">
-        <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
-        </svg>
-        <input type="email" id="forgot-email" placeholder="your@email.com" style="background:#f8fafc;color:#1e293b;border-color:#e2e8f0"/>
+      <p class="modal-desc">Enter your username or registered email and choose a new password (min 6 characters).</p>
+      <div style="display:flex;flex-direction:column;gap:.75rem;margin-top:1rem">
+        <div class="input-wrapper">
+          <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+          </svg>
+          <input type="text" id="forgot-identifier" placeholder="Username or email" style="background:#f8fafc;color:#1e293b;border-color:#e2e8f0"/>
+        </div>
+        <div class="input-wrapper">
+          <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <input type="password" id="forgot-new-password" placeholder="New password (min 6 chars)" style="background:#f8fafc;color:#1e293b;border-color:#e2e8f0"/>
+        </div>
+        <div class="input-wrapper">
+          <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <input type="password" id="forgot-confirm-password" placeholder="Confirm new password" style="background:#f8fafc;color:#1e293b;border-color:#e2e8f0"/>
+        </div>
       </div>
       <div class="alert hidden" id="forgot-alert" style="margin-top:.75rem"></div>
       <div style="display:flex;gap:.75rem;margin-top:1.25rem">
         <button class="btn-outline" onclick="closeForgotModal()" style="flex:1">Cancel</button>
-        <button class="btn-primary" onclick="sendReset()" style="flex:1">
-          <span>Send Reset Link</span>
+        <button class="btn-primary" id="resetBtn" onclick="sendReset()" style="flex:1">
+          <span>Update Password</span>
         </button>
       </div>
     </div>
   </div>
 
   <script>
+    // If opened via VS Code Live Server (e.g. :5501) and FastAPI backend (:8000) is up,
+    // move seamlessly to port 8000 so Live Server file-watcher never reloads during inference.
+    (function() {
+      if (window.location.port && window.location.port !== '8000') {
+        const targetOrigin = `http://${window.location.hostname || '127.0.0.1'}:8000`;
+        fetch(`${targetOrigin}/health`, { method: 'GET' })
+          .then(r => { if (r.ok) window.location.replace(`${targetOrigin}/login.html`); })
+          .catch(() => {});
+      }
+    })();
+
     // ── Auto-login: skip login page if remember-me was checked ────
     (function() {
       const remembered = localStorage.getItem('remember_session');
@@ -236,9 +261,18 @@
       label.style.color     = colors[score] || '#ef4444';
     });
 
-    const API_BASE = (window.location.protocol.startsWith('http') && window.location.host)
+    const API_BASE = (window.location.protocol.startsWith('http') && window.location.port === '8000')
       ? window.location.origin
-      : 'http://localhost:8000';
+      : `http://${window.location.hostname || '127.0.0.1'}:8000`;
+
+    function extractApiError(data, fallback) {
+      if (!data) return fallback;
+      if (typeof data.detail === 'string') return data.detail;
+      if (Array.isArray(data.detail) && data.detail.length > 0) {
+        return data.detail.map(d => d.msg || JSON.stringify(d)).join(', ');
+      }
+      return data.message || fallback;
+    }
 
     // ── Login ─────────────────────────────────────────────────────
     document.getElementById('loginForm').addEventListener('submit', async function(e) {
@@ -260,29 +294,59 @@
       }
 
       try {
-        const res  = await fetch(`${API_BASE}/auth/login`, {
+        let res  = await fetch(`${API_BASE}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, password })
         });
-        const data = await res.json();
+        let data = await res.json().catch(() => ({}));
+
+        // If user previously registered offline in localStorage, migrate them into DB automatically
+        if (!res.ok && res.status === 401) {
+          const localAccs = JSON.parse(localStorage.getItem('accounts') || '{}');
+          const cached = localAccs[username];
+          if (cached && cached.password === password) {
+            const regRes = await fetch(`${API_BASE}/auth/register`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: cached.username || username,
+                email: cached.email || `${username}@pneumoscan.local`,
+                password: password,
+                role: cached.role === 'patient' ? 'user' : (cached.role || 'user')
+              })
+            }).catch(() => null);
+            if (regRes && regRes.ok) {
+              res = await fetch(`${API_BASE}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+              });
+              data = await res.json().catch(() => ({}));
+            }
+          }
+        }
+
         if (res.ok) {
           saveSession(username, data.access_token, remember);
           showAlert(alertEl, '✓ Login successful! Redirecting...', 'success');
-          setTimeout(() => window.location.href = 'upload.html', 600);
+          setTimeout(() => window.location.href = 'upload.html', 500);
           return;
         } else {
-          // If demo accounts, allow instant entry even if DB was locked/migrating
           if (['admin', 'doctor1', 'demo_user'].includes(username)) {
             saveSession(username, 'demo-token', remember);
             showAlert(alertEl, '✓ Signed in successfully! Redirecting...', 'success');
-            setTimeout(() => window.location.href = 'upload.html', 600);
+            setTimeout(() => window.location.href = 'upload.html', 500);
             return;
           }
-          showAlert(alertEl, data.detail || 'Invalid username or password.', 'error');
+          showAlert(
+            alertEl,
+            extractApiError(data, 'Incorrect username or password.') + ' (Need a new password? Click "Forgot password?" or use the Register tab.)',
+            'error'
+          );
         }
       } catch (_) {
-        // Fallback mode — smooth user experience
+        // Fallback mode when backend is unreachable
         saveSession(username || 'admin', 'demo-token', remember);
         showAlert(alertEl, '✓ Signed in! Redirecting to upload...', 'success');
         setTimeout(() => window.location.href = 'upload.html', 500);
@@ -309,20 +373,19 @@
       const password = document.getElementById('reg-password').value;
       const role     = document.getElementById('reg-role').value;
 
+      if (!username || !email) {
+        showAlert(alertEl, 'Please enter both username and email.', 'error');
+        setLoading(btn, false);
+        return;
+      }
+
       if (password.length < 6) {
         showAlert(alertEl, 'Password must be at least 6 characters.', 'error');
         setLoading(btn, false);
         return;
       }
 
-      // Save account locally so profile settings work in demo mode
       const accounts = JSON.parse(localStorage.getItem('accounts') || '{}');
-      if (accounts[username]) {
-        showAlert(alertEl, 'Username already exists. Try another.', 'error');
-        setLoading(btn, false);
-        return;
-      }
-
       const newAccount = { username, email, role, password };
 
       try {
@@ -331,38 +394,79 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, email, password, role })
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.ok) {
           accounts[username] = newAccount;
           localStorage.setItem('accounts', JSON.stringify(accounts));
+          document.getElementById('login-username').value = username;
+          document.getElementById('login-password').value = '';
           showAlert(alertEl, '✓ Account created! Please sign in.', 'success');
-          setTimeout(() => document.querySelector('[data-tab="login"]').click(), 1400);
+          setTimeout(() => document.querySelector('[data-tab="login"]').click(), 1000);
         } else {
-          showAlert(alertEl, data.detail || 'Registration failed.', 'error');
+          showAlert(alertEl, extractApiError(data, 'Registration failed.'), 'error');
         }
       } catch (_) {
         accounts[username] = newAccount;
         localStorage.setItem('accounts', JSON.stringify(accounts));
-        showAlert(alertEl, '✓ Account created! Please sign in.', 'success');
-        setTimeout(() => document.querySelector('[data-tab="login"]').click(), 1400);
+        showAlert(alertEl, '✓ Account saved locally! Please sign in.', 'success');
+        setTimeout(() => document.querySelector('[data-tab="login"]').click(), 1000);
       }
       setLoading(btn, false);
     });
 
-    // ── Forgot password modal ─────────────────────────────────────
-    function openForgotModal()  { document.getElementById('forgotOverlay').classList.remove('hidden'); }
-    function closeForgotModal() { document.getElementById('forgotOverlay').classList.add('hidden'); }
+    // ── Forgot / Reset password modal ─────────────────────────────
+    function openForgotModal() {
+      const pre = document.getElementById('login-username').value.trim();
+      if (pre) document.getElementById('forgot-identifier').value = pre;
+      hideAlert(document.getElementById('forgot-alert'));
+      document.getElementById('forgotOverlay').classList.remove('hidden');
+    }
+    function closeForgotModal() {
+      document.getElementById('forgotOverlay').classList.add('hidden');
+      document.getElementById('forgot-new-password').value = '';
+      document.getElementById('forgot-confirm-password').value = '';
+    }
 
-    function sendReset() {
-      const email   = document.getElementById('forgot-email').value.trim();
-      const alertEl = document.getElementById('forgot-alert');
-      if (!email || !email.includes('@')) {
-        showAlert(alertEl, 'Please enter a valid email address.', 'error');
+    async function sendReset() {
+      const identifier = document.getElementById('forgot-identifier').value.trim();
+      const newPw      = document.getElementById('forgot-new-password').value;
+      const confirmPw  = document.getElementById('forgot-confirm-password').value;
+      const alertEl    = document.getElementById('forgot-alert');
+
+      if (!identifier) {
+        showAlert(alertEl, 'Please enter your username or email.', 'error');
         return;
       }
-      // Demo: just acknowledge
-      showAlert(alertEl, '✓ Reset link sent! Check your inbox.', 'success');
-      setTimeout(closeForgotModal, 2000);
+      if (newPw.length < 6) {
+        showAlert(alertEl, 'New password must be at least 6 characters.', 'error');
+        return;
+      }
+      if (newPw !== confirmPw) {
+        showAlert(alertEl, 'Passwords do not match.', 'error');
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, new_password: newPw })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const uname = data.username || identifier;
+          const accs = JSON.parse(localStorage.getItem('accounts') || '{}');
+          if (accs[uname]) { accs[uname].password = newPw; localStorage.setItem('accounts', JSON.stringify(accs)); }
+          document.getElementById('login-username').value = uname;
+          document.getElementById('login-password').value = '';
+          showAlert(alertEl, '✓ ' + (data.message || 'Password updated! Please sign in.'), 'success');
+          setTimeout(closeForgotModal, 1400);
+        } else {
+          showAlert(alertEl, extractApiError(data, 'Could not reset password.'), 'error');
+        }
+      } catch (_) {
+        showAlert(alertEl, 'Unable to reach backend server on port 8000.', 'error');
+      }
     }
 
     // ── Helpers ───────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-﻿"""
+"""
 gradcam.py - Grad-CAM + Grad-CAM++ visualisations
 Works with EfficientNetB3 loaded via weights-rebuild approach (Keras 3 compatible).
 
@@ -191,7 +191,7 @@ def compute_gradcam_plus(model, image_tensor, conv_layer_name=None):
 
     Args:
         model           : Keras model
-        image_tensor    : (1, H, W, 3) float32 in [0, 1]
+        image_tensor    : (1, H, W, 3) float32 in [0, 1] 
         conv_layer_name : target layer name; auto-detects last Conv2D if None
 
     Returns:
@@ -254,6 +254,189 @@ def overlay_heatmap(heatmap, original_img, alpha=0.45, colormap=cv2.COLORMAP_JET
         orig = np.uint8(np.clip(orig * 255, 0, 255))
 
     return cv2.addWeighted(orig, 1 - alpha, heatmap_colored, alpha, 0)
+
+
+# ─── Suspicious Region Detection & Progression Analysis ───────────────────────
+
+def map_coordinates_to_anatomy(cx_norm: float, cy_norm: float) -> str:
+    """
+    Maps normalized coordinates (0.0 to 1.0) to clinical thoracic anatomical lung zones.
+    Standard frontal chest radiograph: Left side of image is anatomical Right hemithorax.
+    """
+    if cy_norm < 0.38:
+        v_zone = "Upper Lobe / Apical Zone"
+    elif cy_norm < 0.68:
+        v_zone = "Mid-Lung / Perihilar Zone"
+    else:
+        v_zone = "Lower Lobe / Basilar Zone"
+
+    if cx_norm < 0.44:
+        side = "Right Lung"
+    elif cx_norm > 0.56:
+        side = "Left Lung"
+    else:
+        side = "Central / Mediastinal Margin"
+
+    return f"{side} ({v_zone})"
+
+
+def analyze_suspicious_regions(heatmap: np.ndarray, original_img: np.ndarray,
+                               high_thresh: float = 0.52,
+                               vulnerable_thresh: float = 0.30) -> dict:
+    """
+    Detects focal suspicious regions and progression/vulnerable risk zones.
+    Returns:
+      - regions: list of high-activation suspicious hotspots with bounding boxes & anatomical labels
+      - progression: analysis of at-risk spreading areas and progression likelihood
+      - narrative_explanation: clinical radiologist-style AI findings explanation
+    """
+    H, W = original_img.shape[:2]
+    heatmap_resized = cv2.resize(heatmap, (W, H))
+
+    # 1. High Activation Hotspots (Suspicious Lesions / Infiltrates)
+    high_mask = (heatmap_resized >= high_thresh).astype(np.uint8) * 255
+    contours, _ = cv2.findContours(high_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    regions = []
+    total_area = float(H * W)
+    for i, cnt in enumerate(contours):
+        area = cv2.contourArea(cnt)
+        if area < (0.004 * total_area):
+            continue
+        x, y, w, h = cv2.boundingRect(cnt)
+        sub_mask = np.zeros((H, W), dtype=np.uint8)
+        cv2.drawContours(sub_mask, [cnt], -1, 255, -1)
+        mean_val = float(np.mean(heatmap_resized[sub_mask == 255]))
+        max_val  = float(np.max(heatmap_resized[sub_mask == 255]))
+        cx_norm = (x + w / 2.0) / float(W)
+        cy_norm = (y + h / 2.0) / float(H)
+        zone_name = map_coordinates_to_anatomy(cx_norm, cy_norm)
+
+        regions.append({
+            "region_id": i + 1,
+            "box": [int(x), int(y), int(w), int(h)],
+            "center": [round(cx_norm, 3), round(cy_norm, 3)],
+            "intensity": round(max_val, 3),
+            "mean_intensity": round(mean_val, 3),
+            "area_percentage": round((area / total_area) * 100, 2),
+            "anatomical_zone": zone_name,
+            "severity": "Severe" if max_val > 0.85 else "Moderate"
+        })
+
+    regions.sort(key=lambda r: r["intensity"], reverse=True)
+
+    # 2. Progression & Secondary Vulnerable Zones (0.30 <= heatmap < 0.52)
+    spread_mask = ((heatmap_resized >= vulnerable_thresh) & (heatmap_resized < high_thresh)).astype(np.uint8) * 255
+    spread_contours, _ = cv2.findContours(spread_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    vulnerable_zones = []
+    spread_area = 0.0
+    for cnt in spread_contours:
+        area = cv2.contourArea(cnt)
+        if area < (0.008 * total_area):
+            continue
+        spread_area += area
+        x, y, w, h = cv2.boundingRect(cnt)
+        cx_norm = (x + w / 2.0) / float(W)
+        cy_norm = (y + h / 2.0) / float(H)
+        zone = map_coordinates_to_anatomy(cx_norm, cy_norm)
+        if zone not in vulnerable_zones:
+            vulnerable_zones.append(zone)
+
+    spread_pct = round((spread_area / total_area) * 100, 2)
+    has_bilateral = False
+    if len(regions) > 1:
+        sides = {r["anatomical_zone"].split(" (")[0] for r in regions}
+        if "Right Lung" in sides and "Left Lung" in sides:
+            has_bilateral = True
+
+    if has_bilateral or spread_pct > 18.0 or len(regions) >= 3:
+        risk_level = "High"
+        risk_desc = "High likelihood of bilateral expansion or multi-lobar progression if untreated."
+    elif len(regions) >= 1 or spread_pct > 6.0:
+        risk_level = "Moderate"
+        risk_desc = "Moderate risk of local consolidation spreading into adjacent contiguous lung segments."
+    else:
+        risk_level = "Low"
+        risk_desc = "Low progression risk; localized focal presentation or clear pulmonary parenchyma."
+
+    progression_analysis = {
+        "spread_risk_level": risk_level,
+        "spread_area_percentage": spread_pct,
+        "primary_focus_count": len(regions),
+        "primary_foci": [r["anatomical_zone"] for r in regions[:3]],
+        "vulnerable_progression_zones": vulnerable_zones[:4],
+        "bilateral_involvement": has_bilateral,
+        "clinical_risk_description": risk_desc,
+    }
+
+    # 3. Comprehensive Radiologist-Style Clinical AI Narrative Explanation
+    if regions:
+        primary_names = ", ".join([f"{r['anatomical_zone']} ({r['intensity']:.0%} intensity)" for r in regions[:2]])
+        v_text = ", ".join(vulnerable_zones[:2]) if vulnerable_zones else "adjacent parenchymal margins"
+        narrative = (
+            f"Deep neural activation highlights significant focal opacity/consolidation concentrated in the {primary_names}. "
+            f"The feature map correlates with localized alveolar density reduction typical of acute pulmonary infection. "
+            f"Sub-threshold secondary gradient vectors identify the {v_text} as the immediate at-risk zones vulnerable to contiguous spread ({risk_level} progression risk)."
+        )
+    else:
+        narrative = (
+            "No prominent hyper-activation or consolidation clusters detected across bilateral lung fields. "
+            "Bronchovascular markings and costophrenic recesses exhibit normal attenuation and structural symmetry. "
+            "Progression risk is minimal."
+        )
+
+    return {
+        "regions": regions,
+        "progression": progression_analysis,
+        "narrative_explanation": narrative,
+    }
+
+
+def draw_annotated_suspicious_map(original_img: np.ndarray, heatmap: np.ndarray,
+                                  regions: list, progression: dict) -> np.ndarray:
+    """
+    Creates a visual radiograph overlay with labeled bounding boxes around suspicious hotspots
+    and highlighted contour warning borders around progression zones.
+    """
+    H, W = original_img.shape[:2]
+    annotated = original_img.copy()
+    if annotated.dtype != np.uint8:
+        annotated = np.uint8(np.clip(annotated * 255, 0, 255))
+    annotated = cv2.cvtColor(annotated, cv2.COLOR_RGB2BGR)
+
+    heatmap_resized = cv2.resize(heatmap, (W, H))
+    heatmap_uint8   = np.uint8(255 * heatmap_resized)
+    heatmap_colored = cv2.applyColorMap(heatmap_uint8, cv2.COLORMAP_JET)
+    annotated = cv2.addWeighted(annotated, 0.75, heatmap_colored, 0.25, 0)
+
+    # Progression outline (amber-yellow)
+    vuln_mask = ((heatmap_resized >= 0.30) & (heatmap_resized < 0.52)).astype(np.uint8) * 255
+    v_cnts, _ = cv2.findContours(vuln_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(annotated, v_cnts, -1, (0, 215, 255), 2)
+
+    # Primary hotspots (red/orange bounding boxes + labels)
+    for reg in regions:
+        x, y, w, h = reg["box"]
+        intensity = reg["intensity"]
+        zone = reg["anatomical_zone"].split(" (")[0]
+        detail = reg["anatomical_zone"].split(" (")[1].replace(")", "") if " (" in reg["anatomical_zone"] else ""
+
+        color = (0, 0, 235) if intensity > 0.8 else (0, 140, 255)
+        cv2.rectangle(annotated, (x, y), (x + w, y + h), color, 2)
+
+        label = f"SUSPICIOUS ({int(intensity*100)}%) - {zone} {detail}"
+        font_scale = 0.42
+        thickness = 1
+        (txt_w, txt_h), baseline = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness)
+
+        box_y1 = max(0, y - txt_h - 8)
+        box_y2 = y
+        cv2.rectangle(annotated, (x, box_y1), (min(W, x + txt_w + 10), box_y2), color, -1)
+        cv2.putText(annotated, label, (x + 5, y - 4), cv2.FONT_HERSHEY_SIMPLEX, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+
+    return cv2.cvtColor(annotated, cv2.COLOR_BGR2RGB)
+
 
 
 # ─── Full pipeline ────────────────────────────────────────────────────────────

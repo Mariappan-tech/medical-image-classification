@@ -85,7 +85,7 @@ _BACKBONE_MAP = {
 
 def build_transfer_model(backbone_name="efficientnetb3",
                          input_shape=(224, 224, 3),
-                         trainable=False):
+                         trainable=False, weights="imagenet"):
     """
     Two-phase transfer learning model:
       Phase 1 – backbone frozen, train classification head
@@ -102,7 +102,7 @@ def build_transfer_model(backbone_name="efficientnetb3",
     # Input layer — data comes in as [0,1] float32
     inputs = tf.keras.Input(shape=input_shape, name="input")
 
-    # Scale [0,1] → [0,255] using a Lambda layer (Keras 3 compatible)
+    # Scale [0,1] -> [0,255] using a Lambda layer (Keras 3 compatible)
     x = layers.Lambda(lambda img: img * 255.0, name="scale_255")(inputs)
 
     # Apply backbone-specific preprocessing inside a Lambda layer
@@ -111,7 +111,7 @@ def build_transfer_model(backbone_name="efficientnetb3",
     # Backbone — pass tensor directly (input_tensor is deprecated in Keras 3)
     backbone = BackboneCls(
         include_top=False,
-        weights="imagenet",
+        weights=weights,
         input_shape=input_shape,
     )
     backbone.trainable = trainable
@@ -119,16 +119,12 @@ def build_transfer_model(backbone_name="efficientnetb3",
 
     gap = layers.GlobalAveragePooling2D(name="gap")(x)
 
-    # Classification Head
-    head = layers.Dense(512, activation="relu",
+    # Classification Head — simplified for higher accuracy
+    head = layers.Dense(256, activation="relu",
                         kernel_regularizer=regularizers.l2(config.L2_REG),
                         name="fc1")(gap)
     head = layers.BatchNormalization(name="bn1")(head)
     head = layers.Dropout(config.DROPOUT_RATE, name="drop1")(head)
-    head = layers.Dense(128, activation="relu",
-                        kernel_regularizer=regularizers.l2(config.L2_REG),
-                        name="fc2")(head)
-    head = layers.Dropout(0.3, name="drop2")(head)
     outputs = layers.Dense(1, activation="sigmoid", name="output")(head)
 
     model = models.Model(inputs=inputs, outputs=outputs,
@@ -136,13 +132,15 @@ def build_transfer_model(backbone_name="efficientnetb3",
     return model, backbone
 
 
-def set_backbone_trainable(model, backbone, unfreeze_last_n=30):
+def set_backbone_trainable(model, backbone, unfreeze_last_n=50):
     """Unfreeze last N layers of backbone for fine-tuning."""
     backbone.trainable = True
-    for layer in backbone.layers[:-unfreeze_last_n]:
+    total = len(backbone.layers)
+    freeze_until = max(0, total - unfreeze_last_n)
+    for layer in backbone.layers[:freeze_until]:
         layer.trainable = False
     trainable_count = sum(1 for l in backbone.layers if l.trainable)
-    print(f"[INFO] Backbone trainable layers: {trainable_count}/{len(backbone.layers)}")
+    print(f"[INFO] Backbone trainable layers: {trainable_count}/{total}")
     return model
 
 

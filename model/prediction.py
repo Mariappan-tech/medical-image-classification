@@ -1,4 +1,4 @@
-﻿"""
+"""
 prediction.py — Single image + batch prediction with confidence scores,
 top-K uncertainty estimation, and result visualization.
 """
@@ -56,7 +56,8 @@ def load_model(model_path=None):
     if name == "custom_cnn":
         fresh_model = build_custom_cnn(input_shape)
     else:
-        fresh_model, _ = build_transfer_model(name, input_shape, trainable=False)
+        # Use weights=None since trained weights will be loaded immediately from model_path
+        fresh_model, _ = build_transfer_model(name, input_shape, trainable=False, weights=None)
 
     # Compile with dummy settings so weights can be loaded
     fresh_model.compile(optimizer="adam", loss="binary_crossentropy")
@@ -188,7 +189,7 @@ def visualise_prediction(image_input, result, save_path=None):
 
     if save_path:
         plt.savefig(save_path, dpi=150)
-        print(f"[INFO] Prediction viz saved → {save_path}")
+        print(f"[INFO] Prediction viz saved -> {save_path}")
     plt.close()
 
 
